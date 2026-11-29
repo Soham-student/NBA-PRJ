@@ -18,7 +18,7 @@ The workflow is:
 ## Folder Structure
 
 ```text
-project_bundle/
+NBA-PRJ/
 ├── extracton.py
 ├── input_sheets/
 │   └── input_sheet.xlsx
@@ -35,22 +35,9 @@ Install the required Python package:
 pip install openpyxl
 ```
 
-If you are using the project virtual environment, run:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install openpyxl
-```
-
 ## How to Run
 
 From the project folder:
-
-```powershell
-Set-Location "E:\WEB DEV\backend\project_bundle"
-.\.venv\Scripts\python.exe .\extracton.py
-```
-
-Or, if the virtual environment is already active:
 
 ```powershell
 python .\extracton.py
@@ -61,13 +48,13 @@ python .\extracton.py
 Place your Excel source file in:
 
 ```text
-project_bundle\input_sheets\
+input_sheets\
 ```
 
 The script will look for:
 
 ```text
-project_bundle\input_sheets\input_sheet.xlsx
+input_sheets\input_sheet.xlsx
 ```
 
 If that file is not present, it will generate the sample workbook automatically.
@@ -77,7 +64,7 @@ If that file is not present, it will generate the sample workbook automatically.
 The generated output is saved to:
 
 ```text
-project_bundle\output_sheets\course_attainment_analysis.xlsx
+output_sheets\course_attainment_analysis.xlsx
 ```
 
 ## Notes

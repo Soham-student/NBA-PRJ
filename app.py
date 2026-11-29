@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, abort, g, redirect, render_template, request, send_file, url_for
 from openpyxl import Workbook, load_workbook
 
-from excel_export import build_excel, table_f_mapping
+from excel_export import build_excel
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "nba.db"
@@ -109,7 +109,7 @@ def compute(cfg: dict, students: list[dict]) -> dict:
                         "status": "Attained" if total_att >= cfg["target"][co] else "Not attained"})
     avg_final = r2(sum(c["final"] for c in co_rows) / len(co_rows))
 
-    table_f = table_f_mapping(cfg, DEFAULTS)
+    table_f = cfg["mapping"]
     po_rows = []
     for i, po in enumerate(POS):
         nonzero = [table_f[co][i] for co in COS if table_f[co][i]]
@@ -270,7 +270,7 @@ def parse_marks_sheet(ws, cfg: dict) -> tuple[list[dict], list]:
         base, base_errors = parse_students(DEFAULT_STUDENTS.read_bytes(), DEFAULTS)
         if base_errors:
             return [], ["Could not read End Term marks from input_sheets/input_sheet.xlsx"] + base_errors
-        known = {(float(s["sr"]), s["name"]): s["end"] for s in base}
+        known = {(_sr_key(s["sr"]), s["name"]): s["end"] for s in base}
 
     students = []
     for k, r in enumerate(ws.iter_rows(min_row=3, values_only=True)):
@@ -278,11 +278,7 @@ def parse_marks_sheet(ws, cfg: dict) -> tuple[list[dict], list]:
         name = str(r[1] or "").strip()
         if not name:
             continue
-        sr = r[0] if r[0] is not None else k + 1
-        try:
-            sr = float(sr)
-        except (TypeError, ValueError):
-            pass
+        sr = _sr_key(r[0] if r[0] is not None else k + 1)
         if has_end:
             end = _cell_num(r[32], f"{name} End Term", errors)
         elif (sr, name) in known:
@@ -295,6 +291,14 @@ def parse_marks_sheet(ws, cfg: dict) -> tuple[list[dict], list]:
                                         for ti, t in enumerate(TOOLS)] for ci, co in enumerate(COS)},
                          "end": end})
     return students, errors
+
+
+def _sr_key(sr):
+    """Sr.No as a float when numeric (1 == 1.0), else stripped text, so text Sr.Nos can't crash the lookup."""
+    try:
+        return float(sr)
+    except (TypeError, ValueError):
+        return str(sr).strip()
 
 
 def template_header() -> list[str]:
@@ -426,7 +430,7 @@ def run():
         more = len(errors) - 30
         return page(errors[:30] + ([f"... and {more} more"] if more > 0 else []), request.form), 400
     res = compute(cfg, students)
-    run_id = save_run(dict(cfg, table_f=res["table_f"]), res, build_excel(cfg, students, DEFAULTS))
+    run_id = save_run(cfg, res, build_excel(cfg, students, DEFAULTS))
     return redirect(url_for("result", run_id=run_id))
 
 

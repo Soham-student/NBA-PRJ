@@ -25,7 +25,7 @@ def test_compute_by_hand():
     assert co1["final"] == 2.2  # 0.8*2 + 0.2*3
     po6 = res["pos"][5]
     assert po6["target"] == 0 and po6["actual"] == 0  # unmapped PO
-    assert res["table_f"]["CO5"][3] == 2 and res["pos"][3]["target"] == 2  # sample's Table F
+    assert res["pos"][3]["target"] == 0 and res["pos"][3]["actual"] == 0  # PO4 unmapped: Table F = form mapping
     assert A.r2(2.675) == 2.68 and A.r2(0.125) == 0.13  # half-up like Excel
 
 
