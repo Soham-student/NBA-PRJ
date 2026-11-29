@@ -28,7 +28,7 @@
   <h2>Table F — PO/PSO attainment</h2>
   <div class="scroll"><table>
     <tr><th>CO</th>{% for po in POS %}<th>{{ po }}</th>{% endfor %}</tr>
-    {% for co in COS %}<tr><th>{{ co }}</th>{% for x in cfg.mapping[co] %}<td>{{ x }}</td>{% endfor %}</tr>{% endfor %}
+    {% for co in COS %}<tr><th>{{ co }}</th>{% for x in cfg.get('table_f', cfg.mapping)[co] %}<td>{{ x }}</td>{% endfor %}</tr>{% endfor %}
     <tr class="hl"><td class="l">Target attainment</td>{% for p in pos %}<td>{{ p.target|fmt }}</td>{% endfor %}</tr>
     <tr class="hl2"><td class="l">Actual attainment</td>{% for p in pos %}<td>{{ p.actual|fmt }}</td>{% endfor %}</tr>
   </table></div>

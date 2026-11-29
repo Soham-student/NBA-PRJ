@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, abort, g, redirect, render_template, request, send_file, url_for
 from openpyxl import Workbook, load_workbook
 
-from excel_export import build_excel
+from excel_export import build_excel, table_f_mapping
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "nba.db"
@@ -109,13 +109,14 @@ def compute(cfg: dict, students: list[dict]) -> dict:
                         "status": "Attained" if total_att >= cfg["target"][co] else "Not attained"})
     avg_final = r2(sum(c["final"] for c in co_rows) / len(co_rows))
 
+    table_f = table_f_mapping(cfg, DEFAULTS)
     po_rows = []
     for i, po in enumerate(POS):
-        nonzero = [cfg["mapping"][co][i] for co in COS if cfg["mapping"][co][i]]
+        nonzero = [table_f[co][i] for co in COS if table_f[co][i]]
         target = r2(sum(nonzero) / len(nonzero)) if nonzero else 0.0
         po_rows.append({"po": po, "target": target, "actual": r2(target * avg_final / 3)})
 
-    return {"students": rows, "cos": co_rows, "avg_final": avg_final, "pos": po_rows}
+    return {"students": rows, "cos": co_rows, "avg_final": avg_final, "pos": po_rows, "table_f": table_f}
 
 
 # ---------------------------------------------------------------- input parsing
@@ -425,7 +426,7 @@ def run():
         more = len(errors) - 30
         return page(errors[:30] + ([f"... and {more} more"] if more > 0 else []), request.form), 400
     res = compute(cfg, students)
-    run_id = save_run(cfg, res, build_excel(cfg, students, DEFAULTS))
+    run_id = save_run(dict(cfg, table_f=res["table_f"]), res, build_excel(cfg, students, DEFAULTS))
     return redirect(url_for("result", run_id=run_id))
 
 

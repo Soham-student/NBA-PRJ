@@ -23,8 +23,9 @@ def test_compute_by_hand():
     assert co1["total"] == A.r2(0.8 * 46.05 + 0.2 * 80) == 52.84
     assert co1["level"] == 2 and co1["status"] == "Not attained"  # target 60
     assert co1["final"] == 2.2  # 0.8*2 + 0.2*3
-    po4 = res["pos"][3]
-    assert po4["target"] == 0 and po4["actual"] == 0  # unmapped PO
+    po6 = res["pos"][5]
+    assert po6["target"] == 0 and po6["actual"] == 0  # unmapped PO
+    assert res["table_f"]["CO5"][3] == 2 and res["pos"][3]["target"] == 2  # sample's Table F
     assert A.r2(2.675) == 2.68 and A.r2(0.125) == 0.13  # half-up like Excel
 
 
@@ -48,6 +49,10 @@ def test_web_end_to_end():
         assert tab3["C350"].value.startswith("=IF(") and tab3["P1000"].value.startswith("=ROUND(")
         assert tab3["C14"].fill.fgColor.rgb == source.worksheets[2]["C14"].fill.fgColor.rgb == "FFE5B8B7"
         assert len(wb.worksheets[0]._images) == 3
+        saved = load_workbook(BytesIO(x.data), data_only=True)
+        for ws, formulas in zip(saved.worksheets, wb.worksheets):  # no empty tables
+            assert all(ws[c.coordinate].value is not None for r in formulas.iter_rows() for c in r if c.data_type == "f")
+        assert abs(saved.worksheets[2]["P1000"].value - 3) < 1e-9
         again, errors = A.parse_students(x.data, A.DEFAULTS)  # a download can be uploaded again
         assert not errors and len(again) == 291, errors[:3]
 

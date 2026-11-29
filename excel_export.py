@@ -4,7 +4,6 @@ with live formulas. input_sheets/input_sheet.xlsx is used as the style template.
 from __future__ import annotations
 
 from copy import copy
-from io import BytesIO
 from pathlib import Path
 
 from openpyxl import load_workbook
@@ -13,10 +12,24 @@ from openpyxl.utils import get_column_letter as col
 from openpyxl.worksheet.cell_range import CellRange
 from openpyxl.worksheet.datavalidation import DataValidation
 
+from formula_values import save_with_values
+
 TEMPLATE = Path(__file__).resolve().parent / "input_sheets" / "input_sheet.xlsx"
 BLOCKS = (14, 350, 661)  # first student row of Step-1, Step-2, Step-3 in the template
 SIZE = 291               # students in each template block
 COS = ["CO1", "CO2", "CO3", "CO4", "CO5"]
+# static values in the sample's Table F that differ from its Table 7: (CO, PO index) -> value
+TABLE_F_FIXED = {("CO5", 3): 2}  # CO5-PO4
+
+
+def table_f_mapping(cfg: dict, defaults: dict) -> dict:
+    """CO-PO mapping used in Table F: the form's mapping, except where the course
+    workbook's own Table F differs from Table 7 and the form value is untouched."""
+    result = {co: list(cfg["mapping"][co]) for co in COS}
+    for (co, j), value in TABLE_F_FIXED.items():
+        if cfg["mapping"][co][j] == defaults["mapping"][co][j]:
+            result[co][j] = value
+    return result
 
 
 def _text(cell, value):
@@ -73,7 +86,7 @@ def _popup(ws, cells: str, title: str, message: str):
 
 
 def build_excel(cfg: dict, students: list[dict], defaults: dict) -> bytes:
-    wb = load_workbook(TEMPLATE)
+    wb = load_workbook(TEMPLATE, rich_text=True)
     t1, t2, t3, t4 = wb.worksheets
     wb._external_links = []  # template links to a file on someone's PC
     n = len(students)
@@ -192,10 +205,12 @@ def build_excel(cfg: dict, students: list[dict], defaults: dict) -> bytes:
 
     # ---- Table F
     first, last, target, actual = row(1004), row(1008), row(1009), row(1010)
+    table_f = table_f_mapping(cfg, defaults)
     for j in range(15):
         c = col(3 + j)
-        for i in range(5):
-            t3[f"{c}{first + i}"] = "=" + ref(t1, f"{c}{81 + i}")
+        for i, co in enumerate(COS):
+            value = table_f[co][j]
+            t3[f"{c}{first + i}"] = "=" + ref(t1, f"{c}{81 + i}") if value == cfg["mapping"][co][j] else value
         t3[f"{c}{target}"] = f'=ROUND(IF(COUNTIF({c}{first}:{c}{last},"<>0")=0,0,AVERAGEIF({c}{first}:{c}{last},"<>0")),2)'
         t3[f"{c}{actual}"] = f"=ROUND(({c}{target}*$P${avg_co})/3,2)"
 
@@ -214,6 +229,4 @@ def build_excel(cfg: dict, students: list[dict], defaults: dict) -> bytes:
                     _popup(ws, cell.coordinate, f"Formula in {cell.coordinate}", cell.value)
 
     wb.calculation.fullCalcOnLoad = True
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
+    return save_with_values(wb)
