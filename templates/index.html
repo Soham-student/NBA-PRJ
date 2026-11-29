@@ -73,7 +73,8 @@
 
 <section>
   <h2>Student marks</h2>
-  <p class="hint">Upload the original course workbook (the one with <i>Tab 3 Attainment calculation</i>) or a filled
+  <p class="hint">Upload the original course workbook (the one with <i>Tab 3 Attainment calculation</i>), a Step-1 marks sheet
+    (CO1–CO5 tool marks; without an <i>End Term</i> column in AG, end term marks are taken from the repo's course workbook), or a filled
     <a href="{{ url_for('template') }}">student marks template</a>.
     {% if default_exists %}Leave empty to use <code>input_sheets/input_sheet.xlsx</code>.{% endif %}</p>
   <input type="file" name="students" accept=".xlsx" aria-label="Student marks file">

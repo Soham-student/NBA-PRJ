@@ -96,8 +96,10 @@ python test_app.py   # self-check
 
 1. Enter course details, the CO-PO/PSO mapping, each tool's max marks and % weight per CO, targets, indirect (survey) %, and the rules.
    The form starts with the values from `input_sheets/input_sheet.xlsx`.
-2. Upload student marks: either the original course workbook (the one with `Tab 3 Attainment calculation`) or the template from the "student marks template" link. Leave it empty to use `input_sheets/input_sheet.xlsx`.
+2. Upload student marks: the original course workbook (the one with `Tab 3 Attainment calculation`), a Step-1 marks sheet (CO names on row 1, `Sr.No`, `Name of the student` and tool marks from row 2; end term from an optional `End Term` column AG, otherwise matched by Sr.No and name from `input_sheets/input_sheet.xlsx`), or the template from the "student marks template" link. Leave it empty to use `input_sheets/input_sheet.xlsx`.
 3. **Calculate & save** shows Table B (CO attainment), Table F (PO/PSO attainment) and student-wise scores, with a **Download Excel** button.
+
+**Download Excel** gives the course workbook layout (same four tabs, colours and logos) with live formulas; select a calculated cell to see its formula. `excel_export.py` builds it, using `input_sheets/input_sheet.xlsx` as the style template, so keep that file's layout unchanged. Excel calculates the values when the file opens (click **Enable Editing** if it opens in Protected View). Course-specific text such as instructional hours, assignments and survey questions comes from the template.
 
 Every run is saved to SQLite in `nba.db` (tables `runs`, `student_scores`, `co_attainment`, `po_attainment`; the Excel file is stored in `runs.excel`). Past runs are listed on the home page.
 

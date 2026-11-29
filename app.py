@@ -17,7 +17,7 @@ from pathlib import Path
 from flask import Flask, abort, g, redirect, render_template, request, send_file, url_for
 from openpyxl import Workbook, load_workbook
 
-from extracton import style_sheet
+from excel_export import build_excel
 
 ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "nba.db"
@@ -196,14 +196,16 @@ def parse_students(data: bytes, cfg: dict) -> tuple[list[dict], list]:
             return [], [f"Sheet '{tab3}': could not find the Step-1 marks table and Step-3 End Term column"]
         ends = []
         for r in rows[end_hdr[0] + 1:]:
-            if not str(r[1] or "").strip():
+            # a downloaded report not yet re-saved by Excel has blank (formula) names
+            name = str(r[1] or "").strip()
+            if not name and (len(r) <= 7 or r[7] in (None, "")):
                 break
-            ends.append((str(r[1]).strip(), r[7]))
+            ends.append((name, r[7]))
         for k, r in enumerate(rows[name_hdr[0] + 1:]):
             name = str(r[1] or "").strip()
             if not name:
                 break
-            if k >= len(ends) or ends[k][0] != name:
+            if k >= len(ends) or (ends[k][0] and ends[k][0] != name):
                 errors.append(f"Student '{name}': not found in the same position in the End Term table")
                 continue
             vals = list(r[2:32]) + [None] * (30 - len(r[2:32]))
@@ -211,11 +213,13 @@ def parse_students(data: bytes, cfg: dict) -> tuple[list[dict], list]:
                              "marks": {co: [_cell_num(vals[ci * 6 + ti], f"{name} {co} {t}", errors)
                                             for ti, t in enumerate(TOOLS)] for ci, co in enumerate(COS)},
                              "end": _cell_num(ends[k][1], f"{name} End Term", errors)})
+    elif is_marks_sheet(wb.worksheets[0]):
+        students, errors = parse_marks_sheet(wb.worksheets[0], cfg)
     else:
         ws = wb.worksheets[0]
         rows = list(ws.iter_rows(values_only=True))
         if not rows or [str(h or "").strip() for h in rows[0][:33]] != template_header():
-            return [], ["Unrecognised file: upload the original course workbook (with 'Tab 3') or the template from 'Download template'"]
+            return [], ["Unrecognised file: upload the course workbook (with 'Tab 3'), a Step-1 marks sheet, or the student marks template"]
         for k, r in enumerate(rows[1:]):
             r = list(r) + [None] * (33 - len(r))
             name = str(r[1] or "").strip()
@@ -241,58 +245,59 @@ def parse_students(data: bytes, cfg: dict) -> tuple[list[dict], list]:
     return students, errors
 
 
+def is_marks_sheet(ws) -> bool:
+    """Step-1 layout: CO names on row 1, 'Sr.No | Name of the student | tools...' on row 2."""
+    return (str(ws["B2"].value or "").strip() == "Name of the student"
+            and [str(ws.cell(1, 3 + i * 6).value or "").strip() for i in range(len(COS))] == COS)
+
+
+def parse_marks_sheet(ws, cfg: dict) -> tuple[list[dict], list]:
+    """30 tool marks per student. End term comes from an optional 'End Term' column (AG),
+    otherwise from the course workbook in input_sheets, matched on Sr.No and name."""
+    errors: list[str] = []
+    for c in range(30):
+        header = str(ws.cell(2, 3 + c).value or "").strip()
+        if header and header.lower() != TOOLS[c % 6].lower() and not (TOOLS[c % 6] == "Att" and header.lower().startswith("att")):
+            errors.append(f"Column {c + 3}: expected '{TOOLS[c % 6]}', found '{header}'")
+    if errors:
+        return [], errors
+    has_end = str(ws.cell(2, 33).value or "").strip().lower().startswith("end term")
+    known = {}
+    if not has_end:
+        if not DEFAULT_STUDENTS.exists():
+            return [], ["Add an 'End Term' column (AG) to the marks sheet"]
+        base, base_errors = parse_students(DEFAULT_STUDENTS.read_bytes(), DEFAULTS)
+        if base_errors:
+            return [], ["Could not read End Term marks from input_sheets/input_sheet.xlsx"] + base_errors
+        known = {(float(s["sr"]), s["name"]): s["end"] for s in base}
+
+    students = []
+    for k, r in enumerate(ws.iter_rows(min_row=3, values_only=True)):
+        r = list(r) + [None] * (33 - len(r))
+        name = str(r[1] or "").strip()
+        if not name:
+            continue
+        sr = r[0] if r[0] is not None else k + 1
+        try:
+            sr = float(sr)
+        except (TypeError, ValueError):
+            pass
+        if has_end:
+            end = _cell_num(r[32], f"{name} End Term", errors)
+        elif (sr, name) in known:
+            end = known[(sr, name)]
+        else:
+            errors.append(f"{name}: no End Term marks. Add an 'End Term' column (AG) to the marks sheet")
+            end = 0.0
+        students.append({"sr": sr, "name": name,
+                         "marks": {co: [_cell_num(r[2 + ci * 6 + ti], f"{name} {co} {t}", errors)
+                                        for ti, t in enumerate(TOOLS)] for ci, co in enumerate(COS)},
+                         "end": end})
+    return students, errors
+
+
 def template_header() -> list[str]:
     return ["Sr", "Name"] + [f"{co} {t}" for co in COS for t in TOOLS] + ["End Term"]
-
-
-# ---------------------------------------------------------------- excel
-
-def build_excel(cfg: dict, res: dict) -> bytes:
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Inputs"
-    rows = [["Field", "Value"],
-            ["Course", f"{cfg['course_name']} ({cfg['course_code']})"],
-            ["Class", cfg["class_name"]], ["Semester", cfg["semester"]],
-            ["Internal / End term split", f"{cfg['internal_pct']:g}% / {100 - cfg['internal_pct']:g}%"],
-            ["Direct / Indirect split", f"{cfg['direct_pct']:g}% / {100 - cfg['direct_pct']:g}%"],
-            ["End term max marks", cfg["end_max"]],
-            ["Level 3 / 2 / 1 thresholds (%)", f">={cfg['level3']:g} / >={cfg['level2']:g} / >={cfg['level1']:g}"],
-            [], ["CO", "Tool", "Max marks", "Weight (%)"]]
-    rows += [[co, t, cfg["max_marks"][co][i], cfg["weights"][co][i]] for co in COS for i, t in enumerate(TOOLS)]
-    for r in rows:
-        ws.append(r)
-    style_sheet(ws)
-    ws.column_dimensions["A"].width = 32
-    ws.column_dimensions["B"].width = 44
-
-    ws = wb.create_sheet("Student_Scores")
-    ws.append(["Sr", "Name"] + [f"{co} internal" for co in COS] + ["End term", "End term (/100)"] + [f"{co} total" for co in COS])
-    for s in res["students"]:
-        ws.append([s["sr"], s["name"]] + [s["internal"][co] for co in COS] + [s["end"], s["end_conv"]] + [s["total"][co] for co in COS])
-    style_sheet(ws)
-    ws.column_dimensions["B"].width = 32
-    ws.freeze_panes = "C2"
-
-    ws = wb.create_sheet("CO_Attainment")
-    ws.append(["Course Outcome", "Target (%)", "% Direct attainment", "% Indirect attainment",
-               "Total actual CO attainment", "CO attainment level", "IA CO level", "Final CO attainment", "Status"])
-    for c in res["cos"]:
-        ws.append([c["co"], c["target"], c["direct"], c["indirect"], c["total"], c["level"], c["ia_level"], c["final"], c["status"]])
-    ws.append(["Average CO Attainment", "", "", "", "", "", "", res["avg_final"], ""])
-    style_sheet(ws)
-
-    ws = wb.create_sheet("PO_Attainment")
-    ws.append(["CO"] + POS)
-    for co in COS:
-        ws.append([co] + cfg["mapping"][co])
-    ws.append(["Target attainment"] + [p["target"] for p in res["pos"]])
-    ws.append(["Actual attainment"] + [p["actual"] for p in res["pos"]])
-    style_sheet(ws)
-
-    buf = BytesIO()
-    wb.save(buf)
-    return buf.getvalue()
 
 
 # ---------------------------------------------------------------- sqlite
@@ -420,7 +425,7 @@ def run():
         more = len(errors) - 30
         return page(errors[:30] + ([f"... and {more} more"] if more > 0 else []), request.form), 400
     res = compute(cfg, students)
-    run_id = save_run(cfg, res, build_excel(cfg, res))
+    run_id = save_run(cfg, res, build_excel(cfg, students, DEFAULTS))
     return redirect(url_for("result", run_id=run_id))
 
 

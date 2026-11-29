@@ -42,8 +42,14 @@ def test_web_end_to_end():
 
         x = c.get(r.headers["Location"] + "/excel")
         wb = load_workbook(BytesIO(x.data))
-        assert wb.sheetnames == ["Inputs", "Student_Scores", "CO_Attainment", "PO_Attainment"]
-        assert wb["Student_Scores"].max_row == 292  # header + 291 students
+        source = load_workbook(A.DEFAULT_STUDENTS)
+        assert wb.sheetnames == source.sheetnames
+        tab3 = wb.worksheets[2]
+        assert tab3["C350"].value.startswith("=IF(") and tab3["P1000"].value.startswith("=ROUND(")
+        assert tab3["C14"].fill.fgColor.rgb == source.worksheets[2]["C14"].fill.fgColor.rgb == "FFE5B8B7"
+        assert len(wb.worksheets[0]._images) == 3
+        again, errors = A.parse_students(x.data, A.DEFAULTS)  # a download can be uploaded again
+        assert not errors and len(again) == 291, errors[:3]
 
         con = A.sqlite3.connect(A.DB_PATH)
         assert con.execute("SELECT COUNT(*) FROM student_scores").fetchone()[0] == 291
@@ -64,6 +70,24 @@ def test_web_end_to_end():
         r = c.post("/run", data=dict(form, students=(BytesIO(buf.getvalue()), "m.xlsx")),
                    content_type="multipart/form-data")
         assert r.status_code == 302, r.data[:2000]
+
+        # one student: blocks shrink and formulas follow
+        tab3 = load_workbook(BytesIO(c.get(r.headers["Location"] + "/excel").data)).worksheets[2]
+        assert tab3["B14"].value == "Test Student" and tab3["P130"].value == "=ROUND(AVERAGE(P125:P129),2)"
+
+        # Step-1 marks sheet (no End Term column): end term matched from the course workbook
+        wb = Workbook()
+        wb.active.append(["", ""] + [x for co in A.COS for x in [co] + [""] * 5])
+        wb.active.append(["Sr.No", "Name of the student"] + A.TOOLS * 5)
+        wb.active.append(["1", "Prajwal Gadkar"] + ["1"] * 30)
+        buf = BytesIO()
+        wb.save(buf)
+        students, errors = A.parse_students(buf.getvalue(), A.DEFAULTS)
+        assert not errors and students[0]["end"] == 22, errors
+        wb.active.append([999, "Unknown Person"] + [1] * 30)
+        buf = BytesIO()
+        wb.save(buf)
+        assert "End Term" in A.parse_students(buf.getvalue(), A.DEFAULTS)[1][0]
 
         # delete cascades
         c.post("/run/1/delete")
